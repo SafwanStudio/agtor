@@ -1,0 +1,16 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm --onefile --windowed --name Montage --add-data "index.html;." --collect-all imageio_ffmpeg main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Montage
+          path: dist/Montage.exe
