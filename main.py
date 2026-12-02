@@ -19,7 +19,18 @@ class H(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        name = os.path.basename(self.path.split("?")[0])
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            with open(res("index.html"), "rb") as f:
+                data = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        name = os.path.basename(path)
         p = os.path.join(CACHE, name)
         if not os.path.isfile(p):
             self.send_error(404)
@@ -57,7 +68,10 @@ class H(http.server.BaseHTTPRequestHandler):
 
 def start_server():
     os.makedirs(CACHE, exist_ok=True)
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    try:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 47931), H)
+    except OSError:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv.server_address[1]
 
@@ -138,6 +152,10 @@ class Api:
         self.fps = int(fps)
         return True
 
+    def cancel(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        return True
+
     def frame(self, i, data):
         with open(os.path.join(self.tmp, "%06d.jpg" % i), "wb") as f:
             f.write(base64.b64decode(data.split(",", 1)[1]))
@@ -156,8 +174,9 @@ class Api:
                 cmd += ["-i", a["src"]]
                 ms = int(max(0, a["start"]) * 1000)
                 sp = float(a["sp"])
-                fc.append("[%d:a]atrim=start=%s:duration=%s,asetpts=PTS-STARTPTS%s,volume=%s,adelay=%d|%d[a%d]"
-                          % (k + 1, a["in"], (a["end"] - a["start"]) * sp, atempo(sp), a["vol"], ms, ms, k))
+                vol = ("volume='%s':eval=frame" % a["vx"]) if a.get("vx") else ("volume=%s" % a["vol"])
+                fc.append("[%d:a]atrim=start=%s:duration=%s,asetpts=PTS-STARTPTS%s,adelay=%d|%d,%s[a%d]"
+                          % (k + 1, a["in"], (a["end"] - a["start"]) * sp, atempo(sp), ms, ms, vol, k))
                 labs.append("[a%d]" % k)
             fc.append("".join(labs) + ("amix=inputs=%d:normalize=0[aout]" % len(au) if len(au) > 1 else "anull[aout]"))
             cmd += ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]"] + enc + \
@@ -190,5 +209,5 @@ class Api:
 
 if __name__ == "__main__":
     PORT = start_server()
-    webview.create_window("مونتاج", res("index.html"), js_api=Api(), width=1280, height=820, min_size=(900, 640))
+    webview.create_window("مونتاج", "http://127.0.0.1:%d/" % PORT, js_api=Api(), width=1280, height=820, min_size=(900, 640))
     webview.start()
